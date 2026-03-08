@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>warrastr — AI Image Generator</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #050810;
+      --surface: #0d1120;
+      --border: #1e2540;
+      --accent: #7c3aed;
+      --accent2: #06b6d4;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --glow: rgba(124, 58, 237, 0.35);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Syne', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Grid bg */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(124,58,237,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(124,58,237,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .noise {
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.4;
+    }
+
+    header {
+      position: relative;
+      z-index: 10;
+      padding: 1.5rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      font-family: 'Space Mono', monospace;
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+      letter-spacing: 0.05em;
+    }
+
+    .logo span { color: var(--accent); }
+
+    .badge {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      padding: 0.25rem 0.75rem;
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+      color: var(--accent);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    main {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 3rem 1.5rem 2rem;
+      gap: 2.5rem;
+      max-width: 760px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .hero {
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: clamp(2.2rem, 6vw, 3.5rem);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #fff 30%, var(--accent2) 70%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero p {
+      margin-top: 0.75rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-family: 'Space Mono', monospace;
+    }
+
+    /* Input area */
+    .input-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .prompt-box {
+      position: relative;
+      width: 100%;
+    }
+
+    textarea {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      padding-right: 7rem;
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.85rem;
+      resize: none;
+      height: 100px;
+      outline: none;
+      transition: border-color 0.3s, box-shadow 0.3s;
+      line-height: 1.6;
+    }
+
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--glow);
+    }
+
+    textarea::placeholder { color: var(--muted); }
+
+    .generate-btn {
+      position: absolute;
+      right: 0.75rem;
+      bottom: 0.75rem;
+      background: linear-gradient(135deg, var(--accent), #9333ea);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 0.5rem 1.1rem;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: opacity 0.2s, transform 0.2s, box-shadow 0.2s;
+      text-transform: uppercase;
+    }
+
+    .generate-btn:hover:not(:disabled) {
+      opacity: 0.9;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 20px var(--glow);
+    }
+
+    .generate-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Status */
+    .status {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--accent2);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 1.2rem;
+    }
+
+    .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent2);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    /* Result */
+    .result-wrap {
+      width: 100%;
+      display: none;
+      flex-direction: column;
+      gap: 1rem;
+      animation: fadeUp 0.5s ease forwards;
+    }
+
+    .result-wrap.show { display: flex; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .result-label {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .download-btn {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--accent2);
+      text-decoration: none;
+      border: 1px solid var(--accent2);
+      padding: 0.3rem 0.8rem;
+      border-radius: 6px;
+      transition: background 0.2s, color 0.2s;
+      cursor: pointer;
+      background: transparent;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .download-btn:hover {
+      background: var(--accent2);
+      color: var(--bg);
+    }
+
+    .img-frame {
+      width: 100%;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      background: var(--surface);
+      aspect-ratio: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .img-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Skeleton loader */
+    .skeleton {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--surface) 25%, #141928 50%, var(--surface) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      position: absolute;
+      inset: 0;
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    .error-box {
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      border-radius: 10px;
+      padding: 0.75rem 1rem;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.75rem;
+      color: #f87171;
+      display: none;
+    }
+
+    .error-box.show { display: block; }
+
+    /* Prompts suggestion */
+    .suggestions {
+      width: 100%;
+    }
+
+    .suggestions p {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 0.5rem;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.3rem 0.8rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+      font-family: 'Space Mono', monospace;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    footer {
+      position: relative;
+      z-index: 10;
+      text-align: center;
+      padding: 1.5rem;
+      border-top: 1px solid var(--border);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    footer span { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="noise"></div>
+
+  <header>
+    <div class="logo"><span>//</span> warrastr</div>
+    <div class="badge">AI Image Gen</div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>Generate<br/>Anything.</h1>
+      <p>// type a prompt. watch it come alive.</p>
+    </div>
+
+    <div class="input-wrap">
+      <div class="prompt-box">
+        <textarea id="prompt" placeholder="describe your image... e.g. 'cyberpunk city at night, neon lights, rain'" rows="3"></textarea>
+        <button class="generate-btn" id="genBtn" onclick="generate()">Generate</button>
+      </div>
+
+      <div class="status" id="status"></div>
+      <div class="error-box" id="errorBox"></div>
+    </div>
+
+    <div class="suggestions">
+      <p>// try these</p>
+      <div class="chips">
+        <div class="chip" onclick="setPrompt('Lamborghini Aventador on mountain road, golden hour')">Lamborghini</div>
+        <div class="chip" onclick="setPrompt('anime girl in sakura garden, studio ghibli style')">Anime</div>
+        <div class="chip" onclick="setPrompt('futuristic city skyline, cyberpunk, neon rain')">Cyberpunk</div>
+        <div class="chip" onclick="setPrompt('astronaut floating in space, milky way background')">Astronaut</div>
+        <div class="chip" onclick="setPrompt('hyperrealistic wolf in snowy forest, cinematic')">Wolf</div>
+        <div class="chip" onclick="setPrompt('abstract digital art, colorful fractals, 4k')">Abstract</div>
+      </div>
+    </div>
+
+    <div class="result-wrap" id="resultWrap">
+      <div class="result-header">
+        <span class="result-label">// result</span>
+        <button class="download-btn" id="downloadBtn" onclick="downloadImage()">↓ Save</button>
+      </div>
+      <div class="img-frame">
+        <div class="skeleton" id="skeleton"></div>
+        <img id="resultImg" src="" alt="Generated image" style="display:none;"/>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    &copy; 2024 <span>warrastr</span> — built with AI, no cap 🔥
+  </footer>
+
+  <script>
+    const SIGNER_URL    = "https://prompt-signer.freegen.app";
+    const GENERATOR_URL = "https://image-generator.freegen.app";
+    const WEBSOCKET_URL = "wss://websocket-bridge.freegen.app/ws";
+
+    let currentImageUrl = null;
+
+    function setPrompt(text) {
+      document.getElementById('prompt').value = text;
+    }
+
+    function setStatus(msg, show = true) {
+      const el = document.getElementById('status');
+      if (!show || !msg) { el.innerHTML = ''; return; }
+      el.innerHTML = `<div class="dot"></div>${msg}`;
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('errorBox');
+      el.textContent = '// error: ' + msg;
+      el.classList.add('show');
+    }
+
+    function hideError() {
+      document.getElementById('errorBox').classList.remove('show');
+    }
+
+    async function generate() {
+      const prompt = document.getElementById('prompt').value.trim();
+      if (!prompt) return;
+
+      const btn = document.getElementById('genBtn');
+      btn.disabled = true;
+      hideError();
+
+      const resultWrap = document.getElementById('resultWrap');
+      const skeleton = document.getElementById('skeleton');
+      const resultImg = document.getElementById('resultImg');
+
+      resultWrap.classList.add('show');
+      skeleton.style.display = 'block';
+      resultImg.style.display = 'none';
+      currentImageUrl = null;
+
+      try {
+        setStatus('signing prompt...');
+        const signerRes = await fetch(SIGNER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt })
+        });
+        const { ts, sig } = await signerRes.json();
+
+        setStatus('queuing job...');
+        const genRes = await fetch(GENERATOR_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, ts, sig, selected_style: "" })
+        });
+        const { job_id } = await genRes.json();
+
+        setStatus('generating image...');
+        const base64 = await listenForResults(job_id);
+
+        setStatus('uploading...');
+        const imgUrl = await uploadToLitterbox(base64);
+        currentImageUrl = imgUrl;
+
+        skeleton.style.display = 'none';
+        resultImg.src = imgUrl;
+        resultImg.style.display = 'block';
+        setStatus('done ✓', false);
+        setStatus('');
+
+      } catch (err) {
+        showError(err.message);
+        setStatus('');
+        skeleton.style.display = 'none';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function listenForResults(jobId) {
+      return new Promise((resolve, reject) => {
+        const ws = new WebSocket(WEBSOCKET_URL);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', job_id: jobId }));
+        ws.onmessage = (e) => {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'result') { ws.close(); resolve(msg.image_data); }
+        };
+        ws.onerror = (e) => reject(new Error('WebSocket error'));
+        setTimeout(() => { ws.close(); reject(new Error('timeout after 2 minutes')); }, 120000);
+      });
+    }
+
+    async function uploadToLitterbox(base64String) {
+      const base64Data = base64String.split('base64,')[1] || base64String;
+      const byteChars = atob(base64Data);
+      const byteArr = new Uint8Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+      const blob = new Blob([byteArr], { type: 'image/jpeg' });
+
+      const form = new FormData();
+      form.append('reqtype', 'fileupload');
+      form.append('time', '24h');
+      form.append('fileToUpload', blob, 'result.jpg');
+
+      const res = await fetch('https://litterbox.catbox.moe/resources/internals/api.php', {
+        method: 'POST', body: form
+      });
+      return await res.text();
+    }
+
+    async function downloadImage() {
+      if (!currentImageUrl) return;
+      const a = document.createElement('a');
+      a.href = currentImageUrl;
+      a.download = 'warrastr-ai-' + Date.now() + '.jpg';
+      a.target = '_blank';
+      a.click();
+    }
+
+    document.getElementById('prompt').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); generate(); }
+    });
+  </script>
+</body>
+</html>
